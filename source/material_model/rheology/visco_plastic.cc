@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2020 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2020-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 #include <algorithm>
 #include <aspect/material_model/rheology/visco_plastic.h>
@@ -300,7 +294,7 @@ namespace aspect
                     non_yielding_viscosity = frank_kamenetskii_rheology->compute_viscosity(in.temperature[i], j,
                                                                                            pressure_for_creep,
                                                                                            this->get_adiabatic_conditions().density(this->get_geometry_model().representative_point(0)),
-                                                                                           this->get_gravity_model().gravity_vector(in.position[0]).norm());
+                                                                                           this->get_gravity_model().gravity_vector(this->get_geometry_model().representative_point(0)).norm());
                     break;
                   }
                   case composite:
@@ -449,7 +443,8 @@ namespace aspect
               {
                 case stress_limiter:
                 {
-                  //Step 5b-1: always rescale the viscosity back to the yield surface
+                  // Step 5b-1: compute the stress limiter viscosity, which has a form similar to
+                  // Peierls creep, and harmonically average it with the non-yielding viscosity
                   const double viscosity_limiter = yield_stress / (2.0 * ref_strain_rate)
                                                    * std::pow((effective_edot_ii/ref_strain_rate),
                                                               1./exponents_stress_limiter[j] - 1.0);
@@ -747,8 +742,7 @@ namespace aspect
                            Patterns::Selection("diffusion|dislocation|frank kamenetskii|composite|minimum diffusion dislocation"),
                            "Select what type of viscosity law to use between the options diffusion, "
                            "dislocation, frank kamenetskii, composite and the minimum of diffusion and dislocation. "
-                           "Soon there will be an option "
-                           "to select a specific flow law for each assigned composition, "
+                           "The selected flow law is used for all compositions. "
                            "When the full strain rate is used to compute each viscosity "
                            "instead of the properly partitioned diffusion and dislocation creep "
                            "strain rates, it is recommended to take the minimum of the creep "

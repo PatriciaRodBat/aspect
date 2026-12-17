@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2016 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2016-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 #include <aspect/simulator.h>
 #include <aspect/simulator/assemblers/interface.h>
@@ -183,10 +177,14 @@ namespace aspect
 
     for (unsigned int q=0; q < scratch.finite_element_values.n_quadrature_points; ++q)
       {
+        // Determine the velocity to be used in the entropy viscosity computation.
+        // This should be the velocity used to advect the field, which in most cases
+        // is the (solid) velocity we obtain by solving the Stokes system.
         const Tensor<1,dim> velocity = (scratch.old_velocity_values[q] +
                                         scratch.old_old_velocity_values[q]) / 2;
         double velocity_norm = velocity.norm();
 
+        // If the field is advected using the Darcy velocity, we need to compute it here.
         if (use_darcy_velocity)
           {
             const unsigned int porosity_index = introspection.compositional_index_for_name("porosity");
@@ -201,11 +199,18 @@ namespace aspect
             velocity_norm = darcy_velocity.norm();
           }
 
+        // In models with melt transport, some (but not all) fields are advected with the fluid velocity.
         if (parameters.include_melt_transport)
           {
             const Tensor<1,dim> fluid_velocity = (old_fluid_velocity_values[q] +
                                                   old_old_fluid_velocity_values[q]) / 2;
-            velocity_norm = std::max (fluid_velocity.norm(), velocity_norm);
+
+            // The FEM melt field advection method uses the fluid velocity, and the temperature advection
+            // term uses both the solid and fluid velocity if heat advection by melt is enabled.
+            if (advection_field.advection_method(introspection) == Parameters<dim>::AdvectionFieldMethod::fem_melt_field)
+              velocity_norm = fluid_velocity.norm();
+            else if (advection_field.is_temperature() && melt_handler->melt_parameters.heat_advection_by_melt)
+              velocity_norm = std::max(fluid_velocity.norm(), velocity_norm);
           }
 
         const double strain_rate = ((scratch.old_strain_rates[q]

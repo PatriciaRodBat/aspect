@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2011 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2011-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 
 #include <aspect/simulator.h>
@@ -36,6 +30,7 @@
 #include <aspect/particle/integrator/interface.h>
 #include <aspect/particle/interpolator/interface.h>
 #include <aspect/particle/property/interface.h>
+#include <aspect/particle/population/interface.h>
 #include <aspect/postprocess/visualization.h>
 #include <aspect/prescribed_solution/interface.h>
 #include <aspect/prescribed_stokes_solution/interface.h>
@@ -118,6 +113,7 @@ namespace aspect
     Particle::Generator::write_plugin_graph<dim>(out);
     Particle::Integrator::write_plugin_graph<dim>(out);
     Particle::Interpolator::write_plugin_graph<dim>(out);
+    Particle::Population::write_plugin_graph<dim>(out);
     Particle::Property::Manager<dim>::write_plugin_graph(out);
     Postprocess::Manager<dim>::write_plugin_graph(out);
     Postprocess::Visualization<dim>::write_plugin_graph(out);
@@ -1796,7 +1792,7 @@ namespace aspect
 
     // Both tolerances are added, but the composition might become 0.
     // We therefore set the absolute tolerance to a very small value.
-    data.relative_tolerance = 1e-6;
+    data.relative_tolerance = parameters.ARKode_relative_tolerance;
     data.absolute_tolerance = 1e-10;
 
     SUNDIALS::ARKode<VectorType> ode(data);
@@ -1889,6 +1885,7 @@ namespace aspect
                 copy_fields_into_material_model_inputs (y, in);
                 material_model->fill_additional_material_model_inputs(in, solution, fe_values, introspection);
                 material_model->evaluate(in, out);
+                signals.modify_reactions(SimulatorAccess<dim>(*this), in, out);
                 heating_model_manager.evaluate(in, out, heating_model_outputs);
                 copy_rates_into_one_vector (*reaction_rate_outputs, heating_model_outputs, ydot);
               };
@@ -1929,6 +1926,7 @@ namespace aspect
                   material_model->fill_additional_material_model_inputs(in, solution, fe_values, introspection);
 
                   material_model->evaluate(in, out);
+                  signals.modify_reactions(SimulatorAccess<dim>(*this), in, out);
                   heating_model_manager.evaluate(in, out, heating_model_outputs);
 
                   for (unsigned int j=0; j<n_q_points; ++j)

@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2011 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2011-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 
 #include <aspect/simulator.h>
@@ -28,6 +22,7 @@
 #include <deal.II/base/revision.h>
 #include <deal.II/base/scope_exit.h>
 #include <csignal>
+#include <limits>
 #include <string>
 #include <thread>
 #include <regex>
@@ -536,7 +531,8 @@ namespace
     std::cout << "    optional arguments [args]:\n"
               << "       -h, --help             (for this usage help)\n"
               << "       -v, --version          (for information about library versions)\n"
-              << "       -j, --threads          (to use multi-threading)\n"
+              << "       -j [N], --threads [N]  (to use up to N threads per MPI process; automatic if N is omitted)\n"
+              << "                              (also accepts -jN, -j=N and --threads=N)\n"
               << "       --output-json          (print parameters in JSON format to standard output and exit)\n"
               << "       --output-xml           (print parameters in XML format to standard output and exit)\n"
               << "       --output-plugin-graph  (write a representation of all plugins to standard output and exit)\n"
@@ -812,9 +808,9 @@ int main (int argc, char *argv[])
   bool output_plugin_graph = false;
   bool output_version      = false;
   bool output_help         = false;
-  bool use_threads         = false;
   bool run_unittests       = false;
   bool validate_only       = false;
+  unsigned int max_num_threads = 1;
   int current_argument = 1;
 
   // Loop over all command line arguments. Handle a number of special ones
@@ -845,9 +841,72 @@ int main (int argc, char *argv[])
         {
           output_version = true;
         }
-      else if (arg=="-j" || arg =="--threads")
+      else if (arg.compare(0,2,"-j") == 0 || arg.compare(0,9,"--threads") == 0)
         {
-          use_threads = true;
+          max_num_threads = numbers::invalid_unsigned_int;
+          std::string thread_count;
+          bool explicit_thread_count = false;
+
+          if (arg == "-j" || arg == "--threads")
+            {
+              // Input argument is of the form -j [N] / --threads [N]
+              // If the next argument is an integer use it as thread count and jump
+              // over the next argument in the loop.
+              // If the next argument is anything else, use the default max_num_threads.
+              if (current_argument < argc &&
+                  std::regex_match(argv[current_argument], std::regex("[+-]?[0-9]+")))
+                {
+                  thread_count = argv[current_argument];
+                  explicit_thread_count = true;
+                  ++current_argument;
+                }
+            }
+          // Note that substr with one argument returns the string from the given
+          // position to the end of the string (catching numbers with multiple digits)
+          else if (std::regex_match(arg, std::regex("-j[+-]?[0-9]+")))
+            {
+              thread_count = arg.substr(2);
+              explicit_thread_count = true;
+            }
+          else if (arg.compare(0,3,"-j=") == 0)
+            {
+              thread_count = arg.substr(3);
+              explicit_thread_count = true;
+            }
+          else if (arg.compare(0,10,"--threads=") == 0)
+            {
+              thread_count = arg.substr(10);
+              explicit_thread_count = true;
+            }
+          else
+            {
+              // Unknown format (e.g. -j2x, --threads10)
+              std::cerr << "Invalid threading option " << arg
+                        << ". Use one of -j [N] / --threads [N] / -j=N / --threads=N."
+                        << std::endl;
+              return 1;
+            }
+
+          if (explicit_thread_count)
+            {
+              try
+                {
+                  const int parsed_thread_count = dealii::Utilities::string_to_int(thread_count);
+                  AssertThrow(parsed_thread_count > 0 &&
+                              std::regex_match(thread_count, std::regex("[0-9]+")),
+                              ExcMessage("The thread count must be a positive decimal integer."));
+                  max_num_threads = parsed_thread_count;
+                }
+              catch (const std::exception &)
+                {
+                  // MPI has not been initialized yet, so report the error
+                  // directly instead of using the MPI-based handlers below.
+                  std::cerr << "Invalid thread count '" << thread_count
+                            << "': -j/--threads expects a positive integer no greater than "
+                            << std::numeric_limits<int>::max() << '.' << std::endl;
+                  return 1;
+                }
+            }
         }
       else if (arg == "--test")
         {
@@ -881,9 +940,7 @@ int main (int argc, char *argv[])
       // thrown to avoid MPI deadlocks.
       Utilities::MPI::MPI_InitFinalize mpi_initialization(n_remaining_arguments,
                                                           remaining_arguments,
-                                                          (use_threads ?
-                                                           numbers::invalid_unsigned_int :
-                                                           1));
+                                                          max_num_threads);
 
       if (run_unittests)
         {
